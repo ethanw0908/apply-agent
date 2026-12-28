@@ -1,0 +1,51 @@
+# Apply Agent
+
+Python and Playwright automation for the existing Ubuntu browser-agent installation. It searches LinkedIn and opens external employer portals. LinkedIn Easy Apply stays excluded.
+
+## Upgrade from V85
+
+Stop any running copy. Keep the existing browser-agent folder, signed-in Chrome session and Windows Ollama setup. Clone into a separate folder.
+
+```bash
+cd ~
+git clone https://github.com/ethanw0908/apply-agent.git
+cd ~/apply-agent
+bash install.sh
+```
+
+The installer uses the Python environment in `~/browser-agent/.venv`. It runs the regression tests, including intercepted browser fixtures, before importing the profile from an unmodified V85 script. It makes no live applications. It needs the existing Playwright installation, pypdf, and Chrome or Chromium. Node.js runs the additional scanner checks. The old version and job database remain in place.
+
+## Run
+
+```bash
+cd ~/apply-agent
+bash run.sh
+```
+
+Draft mode can accept cookies, upload a résumé and fill external forms. For real submissions use the following command.
+
+```bash
+cd ~/apply-agent
+bash run.sh --submit
+```
+
+Review the options in run.sh before using it. The live preset searches ten pages of New York investment banking summer internships without a count cap. It enables US work authorisation answers, retries matching review entries, allows supported Workday registrations and accepts narrowly matched required terms. The password is stored through Ubuntu Secret Service when available. Use a dedicated password. Some logins, verification codes, CAPTCHAs and ambiguous fields require manual attention. Keep the original application tab open.
+
+Only a confirmed employer receipt marks a job submitted. An uncertain click stays blocked from automatic retry. Check the portal before taking further action on a submission_unconfirmed entry. Avoid running two copies.
+
+## Updates
+
+```bash
+cd ~/apply-agent && git pull --ff-only && bash install.sh
+```
+
+The live data directory defaults to `~/browser-agent`. Override it with an absolute APPLY_AGENT_HOME path. Keep it outside this repository. The importer preserves an existing profiles/application.local.json. The résumé stays in documents/resume.pdf. History and logs stay under recruit-state, including history.db and applications.jsonl. Never commit personal files. sample.json is for isolated tests only. This upgrade does not provision a fresh Chrome or Ollama installation.
+
+## Code and checks
+
+- agent.py retains the original entry points and browser orchestration.
+- workflow.py contains listing, upload and review decisions. browser/ contains the JavaScript that reads page controls.
+- local_profile.py imports the local V85 profile and scoped answers. The importer checks the original script digest before loading it in temporary test mode.
+- install.sh lists the commands for individual checks. The intercepted browser tests use synthetic records and an isolated database. They cannot establish that live employers will accept submissions.
+
+See CHANGELOG.md for known limits and test results.

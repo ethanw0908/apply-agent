@@ -1,0 +1,22 @@
+{
+  "PERSON": {
+    "first_name":"Alex","last_name":"Example","email":"alex@example.invalid",
+    "major":"Economics","university":"Example University","degree":"Bachelor Degree",
+    "address":"1 Example Street","phone":"5550100000","country":"Canada","city":"Example City"
+  },
+  "SCHOOL":{"institution":"Example University","year":"2029","major":"Economics","degree":"Bachelor Degree"},
+  "WORK":[
+    {"company":"Test Co","title":"Analyst"},
+    {"company":"Example Service","title":"Analyst","end":"2026-12"},
+    {"company":"Example Research","title":"Assistant"},
+    {"company":"Example Co (Example Store)","title":"Clerk","description":"sample description"},
+    {"company":"Sample Studio","title":"Assistant"}
+  ],
+  "LANG":[{"language":"Japanese","reading":"Beginner","overall":"Classroom Study"}],
+  "QUESTIONS":{
+    "regulator":["review","Are you registered with a financial regulator","No"],
+    "eligible":["job","Are you eligible to work in this country","Yes"],
+    "former":["rbc","Have you worked for RBC","No"]
+  },
+  "job_scope":"TEST_JOB_001"
+}
