@@ -68,5 +68,14 @@
  const status=all('[role=status],[role=alert],output,[aria-live],.error-message,[class*=file-name i],[class*=filename i],[data-automation-id*=file i],[class*=upload i]').filter(visible).map(n=>n.innerText||'').join(' ');
  const whole=document.body?.innerText||'';
  const signals=[...whole.matchAll(/(?:^|\n)\s*(?:Candidate_)?resume\.pdf\s*(?=\n|$)|(?:successfully uploaded|upload failed|upload complete|resume attached|résumé attached|file too large|invalid file type|unsupported file type|could not upload|unable to upload|failed to parse|error uploading)/ig)].map(x=>x[0]);
- return {items,status:signals.join(' ')+' '+status.slice(0,1500),busy:all('[aria-busy=true],[role=progressbar]:not([aria-valuenow]),[class*=upload i] [role=progressbar]:not([aria-valuenow="100"]),progress:not([value]),[class*=spinner i]').some(visible)||/\b(uploading|parsing|processing)\b/i.test(status)};
+ // Record structure only. A filename often disappears when the portal replaces the upload step.
+ const personalForm=all('main,form,[role=main],[role=form],[role=dialog],[data-automation-id="jobApplicationPage"],[data-automation-id="applicationForm"]').some(panel=>{
+   if(!visible(panel)||!/\b(my information|personal information|personal details|contact information)\b/i.test(panel.innerText))return false;
+   if(panel.querySelectorAll('input[type=password],input[type=file][required],input[type=file][aria-required=true]').length)return false;
+   return [...panel.querySelectorAll('input:not([type=hidden]):not(:disabled)')].some(input=>{
+     const names=[input.getAttribute('aria-label'),input.getAttribute('autocomplete'),...Array.from(input.labels||[],l=>l.innerText)];
+     return visible(input)&&names.some(name=>/^(?:(?:legal )?(?:first|last|given|family)[ -]name|email(?: address)?|phone number|tel)\s*[*:]?$/i.test((name||'').trim()));
+   });
+ });
+ return {items,personalForm,status:signals.join(' ')+' '+status.slice(0,1500),busy:all('[aria-busy=true],[role=progressbar]:not([aria-valuenow]),[class*=upload i] [role=progressbar]:not([aria-valuenow="100"]),progress:not([value]),[class*=spinner i]').some(visible)||/\b(uploading|parsing|processing)\b/i.test(status)};
 }

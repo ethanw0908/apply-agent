@@ -16,3 +16,17 @@ V85 baseline passed --check and 101 Python tests. The supplied logs show applica
 - P1. Moved private data to a local importer. Split the browser scripts into separate files. Replaced private fixtures with synthetic examples, including a generated PDF. Added regression tests and an intercepted full employer flow through a receipt.
 
 The initial workflow checks reproduced three behavioural failures and one missing job identity helper. The offline suite passed 108 Python tests, the built-in checks and 49 JavaScript cases. Both Chrome suites were blocked at launch by a missing Chromium executable in the build environment. Run install.sh on Ubuntu. No live submission or employer integration was tested here. A site that hides its actions, changes identifiers or supplies no upload receipt can still need review.
+
+## Résumé handoff investigation
+
+- R3. Reproduce a disappearing file widget after Submit Resume. Require a stable new personal information form, preserve upload failure checks and prevent duplicate transfers.
+- R4. Exercise same-tab navigation during polling, changed requisitions and pre-existing forms. Keep identity, destination and final receipt checks.
+- L1. Distinguish LinkedIn navigation, form arrival and confirmed submission in progress messages. Run static, unit and intercepted browser suites.
+
+### Changes and verification
+
+- R3 and R4. The upload loop waited for attachment evidence even after the portal removed the entire upload step. The scanner in browser/upload_and_cookies.js recognises a personal information screen with visible labelled inputs. agent.py upload now rescans after three consecutive observations of a new screen without upload controls or busy indicators. It retries a destroyed navigation context within the polling budget and stops for conflicting job IDs or upload errors. This transition does not verify server storage of the PDF.
+- L1. click_destination and external76 log the LinkedIn click and employer form separately. Only the final employer receipt can produce submitted.
+- R5. A parsed row conflict stopped unrelated fields. external76 and reconcile allow independent known required answers while preserving the review stop before navigation or delivery. Identity conflicts still stop immediately.
+- Reproduced the missing transition, interrupted scan, redirect handling and row conflict before fixing them. Added tests in test_workflow.py, test_scanner.js and test_browser_portal.py. Reviewed duplicate upload protection, mismatched jobs, pre-existing forms, rejection, independent field writes and final submission guards.
+- 116 Python tests and 52 JavaScript cases passed. Python compilation, global names, Playwright signatures, shell syntax and agent.py --check passed. Both browser commands failed at launch due to the missing Chromium executable. The new intercepted browser test remains unverified. Run bash install.sh on Ubuntu. No live employer or Ollama test was performed.

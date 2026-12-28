@@ -154,3 +154,16 @@ class Browser(unittest.TestCase):
             self.assertEqual(result,('submitted',[]))
             self.assertTrue(a.skip('401'))
         self.assertEqual(self.p.evaluate('window.sends'),1)
+
+    def test_submit_resume_replaced_by_form(self):
+        self.p.set_content("""<main>
+          <section><label>Resume<input type=file></label>
+          <button type=button onclick="details()">Submit Resume</button></section>
+          </main><script>
+          function details(){
+            document.querySelector('main').innerHTML='<h2>My Information</h2><label>First Name<input required></label><label>Last Name<input required></label><button type=button>Continue</button>';
+          }
+          </script>""")
+        self.assertEqual(self.go(),'again')
+        self.assertEqual(self.go(),'')
+        self.assertEqual(len(a.locate(self.p,{'careers.example.org'})[2]['fields']),2)

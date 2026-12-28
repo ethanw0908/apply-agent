@@ -64,3 +64,17 @@ assert.equal(open83(mock83('Apply',{form:{querySelector:()=>true}})),null)
 assert.equal(open83(mock83('Apply',{type:'submit',form:{method:'POST',querySelector:()=>false}})),null)
 assert.ok(open83(mock83('Apply',{closest:s=>s==='a[href]'?{href:'https://company.org/apply'}:null})))
 console.log('13 employer control cases passed')
+const visibleNode=innerText=>({innerText,getClientRects:()=>[1],closest:()=>null});
+const panel=visibleNode('My Information');
+let field=visibleNode('');
+field.labels=[visibleNode('First Name')];
+field.getAttribute=()=>null;
+panel.querySelectorAll=s=>s.startsWith('input:not')?[field]:[];
+document.querySelectorAll=s=>s.startsWith('main,')?[panel]:[];
+assert.equal(scan().personalForm,true);
+panel.innerText='Job alerts';
+assert.equal(scan().personalForm,false);
+panel.innerText='Personal information';
+field.labels=[visibleNode('Search')];
+assert.equal(scan().personalForm,false);
+console.log('3 personal information cases passed');

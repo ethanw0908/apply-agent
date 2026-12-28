@@ -92,7 +92,7 @@ def click_destination(p,b,external,expected_job=None):
     old=set(p.context.pages)
     before=p.url
     b.click(timeout=5000,no_wait_after=True)
-    print('Apply click sent. Waiting for employer page.',flush=True)
+    print('Clicked LinkedIn Apply. Waiting for employer page. No application submitted yet.',flush=True)
     continued=False
     for _ in range(50):
         fresh=[x for x in p.context.pages if x not in old and not x.is_closed()]
@@ -984,13 +984,13 @@ def intelligent(p,fr,root,s):
         return 'pause',[q]
     return 'ready',[]
 
-def reconcile(p,fr,root,s):
+def reconcile(p,fr,root,s,*,independent_only=False):
     if preferences(p,fr,root,s):return 'rescan',[]
 
     origin=(p.url,fr.url)
     matches={};issues=[];actions=[]
     for f in s['fields']:
-        if f['required'] and not f['value'] and not f['readonly'] and pay_question(f['key']) and f['type'] in ('number','text','textarea') and not args.batch and not demo:
+        if not independent_only and f['required'] and not f['value'] and not f['readonly'] and pay_question(f['key']) and f['type'] in ('number','text','textarea') and not args.batch and not demo:
             if confirm_pay(p,fr,root,s,f):return 'rescan',[]
             return 'pause',['Check pay field in Chrome']
 
@@ -1001,7 +1001,7 @@ def reconcile(p,fr,root,s):
     counts=Counter(f['key'] for f in s['fields'] if not f['row'])
     plans=[]
     for f in s['fields']:
-        if not f['required']:continue
+        if not f['required'] or (independent_only and f['row']):continue
         k=f['key'];row=f['row'];col=role(s,f)
         surname=family_label83(f)
         if re.fullmatch(aliases['last_name'],k) and not surname:continue
@@ -1033,6 +1033,7 @@ def reconcile(p,fr,root,s):
         if root.evaluate(SNAP)!=s:return 'rescan',[]
         if setfield(p,fr,root,f,v):return 'rescan',[]
         else:issues.append('Check '+f['key'])
+    if independent_only:return 'pause',issues
     result=semantic(p,fr,root,s,matches)
     if result:return result
     if args.draft and not demo and not args.batch:
@@ -1246,12 +1247,19 @@ def upload(p,approved,attempted,frame=None):
         attempted.add(sent)
         chooser.set_files(payload,timeout=3500)
     print('Selected documents/resume.pdf. Waiting up to 30 seconds for a receipt.',flush=True)
-    stable=0
+    stable=progress=0
     for n in range(100):
         p.wait_for_timeout(300)
         if p.is_closed() or host(p.url)!=host(origin[0]) or fr not in p.frames or host(fr.url) not in approved:return 'Verify résumé after redirect'
-        if n%4==0:cookies81(p,attempted)
-        fresh=scan81(fr)
+        if not same_job83(origin[0],p.url) or not same_job83(origin[1],fr.url):
+            return 'Verify résumé after redirect to another job'
+        try:
+            if n%4==0:cookies81(p,attempted)
+            fresh=scan81(fr)
+        except Error as exc:
+            if 'execution context was destroyed' not in str(exc).lower():raise
+            stable=progress=0
+            continue
         if BAD81.search(fresh['status']):return 'Résumé upload rejected. No automatic retry.'
         confirmations=[x for x in fresh['items'] if x['kind']=='attach' and x['safe']]
         if confirmations and not fresh['busy']:
@@ -1261,8 +1269,17 @@ def upload(p,approved,attempted,frame=None):
                 if button is None or origin!=(p.url,fr.url):return 'Attachment control changed'
                 attempted.add(('resume81','confirmed'))
                 button.click(timeout=2000)
-            stable=0
+            stable=progress=0
             continue
+        # A new step is evidence of navigation only. Final submission still requires deliver().
+        advanced=(state.get('personalForm') is False and fresh.get('personalForm')
+                  and not fresh['busy'] and not any(x['kind'] in ('file','picker','autofill','attach')
+                                                    for x in fresh['items']))
+        progress=progress+1 if advanced else 0
+        if progress>=3:
+            attempted.add(done)
+            print('Personal information replaced the résumé step. Rescanning the form.',flush=True)
+            return 'again'
         stable=stable+1 if uploaded81(fresh,True) else 0
         if stable>=3:
             attempted.add(done)
@@ -1917,6 +1934,10 @@ def external76(ctx,p,ref,role,company):
             continue
         idle=0
         fr,root,s=located
+        screen=('form',site,s.get('heading',''),len(s['fields']))
+        if screen not in attempted:
+            attempted.add(screen)
+            print('Employer form on',site,'with',len(s['fields']),'fields. Checking saved answers.',flush=True)
         if host(fr.url)!=site or not same_job83(verified_url,fr.url):return 'review_needed',['Embedded form destination changed']
         if fr!=p.main_frame:
             if not fr.frame_element().is_visible() or is_blocked(fr):return 'review_needed',['Check embedded form']
@@ -1927,15 +1948,19 @@ def external76(ctx,p,ref,role,company):
         if any(sign_label(f['key']) for f in s['fields']):return 'review_needed',['Signature']
         if not root.evaluate("""r=>[...r.querySelectorAll('form'),...(r.tagName==='FORM'?[r]:[])].every(f=>new URL(f.action||location.href,location.href).origin===location.origin)"""):return 'review_needed',['Verify form destination']
         if accept83(p,root,s):continue
-        if check_saved(s):return 'review_needed',check_saved(s)
+        saved_errors=check_saved(s)
+        # Parsed rows may disagree with the profile. Only fill unrelated, known answers.
+        if any(not issue.startswith('Verify existing ') for issue in saved_errors):
+            return 'review_needed',saved_errors
         if root.locator('input[type=file][required],input[type=file][aria-required=true]').count():
             if not root.evaluate("""r=>[...r.querySelectorAll('input[type=file][required],input[type=file][aria-required=true]')].every(e=>e.files.length>0)"""):return 'review_needed',['Verify attachment']
         key=(p.url,fingerprint(s),tuple(bool(f['value']) for f in s['fields']))
         seen[key]+=1
         if seen[key]>3:return 'review_needed',['Step unchanged']
-        outcome,issues=reconcile(p,fr,root,s)
+        outcome,issues=reconcile(p,fr,root,s,independent_only=bool(saved_errors))
         if outcome=='rescan':continue
         if root.evaluate(SNAP)!=s:continue
+        if saved_errors:return 'review_needed',saved_errors+issues
         if any(f['value'].lower()==PERSON['email'].lower() for f in s['fields']):email_seen=True
         faults=issues+blocked(s)
         if faults:return 'review_needed',faults
