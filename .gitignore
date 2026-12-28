@@ -1,0 +1,19 @@
+# Local applicant data and runtime files
+.env*
+.venv/
+__pycache__/
+*.pyc
+*.pdf
+*.docx
+*.sqlite*
+*.db*
+*.jsonl
+*.log
+*.zip
+profiles/
+documents/
+recruit-state/
+private/
+*.local.json
+backup-*/
+recruit_v*.py
