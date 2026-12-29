@@ -19,7 +19,7 @@ if [[ ! -f "$stamp" || "${1:-}" == --full-test ]]; then
   "$py" -m compileall -q ./*.py
   "$py" check_static.py
   "$py" agent.py --check
-  "$py" -m unittest -b test_answers test_portal test_recovery test_wait test_routes test_surname test_workflow
+  "$py" -m unittest -b test_answers test_portal test_recovery test_wait test_routes test_surname test_workflow test_batch_profile
   if [[ "${1:-}" == --full-test ]]; then
     "$py" agent.py --test-browser
     "$py" -m unittest -v test_browser_portal
@@ -28,10 +28,6 @@ else
   echo "Setup already checked. Use bash install.sh --full-test to rerun all tests."
 fi
 "$py" local_profile.py
-if [[ ! -s "$home/documents/resume.pdf" ]]; then
-  echo "Missing $home/documents/resume.pdf" >&2
-  exit 1
-fi
 mkdir -p "$home/recruit-state"
 touch "$stamp"
 echo "Ready. Run bash run.sh for drafts or bash run.sh --submit for live applications."

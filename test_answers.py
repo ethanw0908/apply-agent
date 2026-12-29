@@ -58,7 +58,7 @@ class Answers(unittest.TestCase):
         self.assertEqual(a.WORK[1]['end'],'2026-12')
         self.assertEqual(a.SCHOOL['year'],'2029')
     def test_live_start(self):
-        with patch.object(a.args,'linkedin',True),patch.object(a,'demo',False),patch.object(a,'doctor',side_effect=AssertionError('synthetic on live startup')),patch.object(a,'sync_playwright',side_effect=RuntimeError('browser reached')):
+        with patch.object(a,'pdf',self.fixture),patch.object(a.args,'linkedin',True),patch.object(a,'demo',False),patch.object(a,'doctor',side_effect=AssertionError('synthetic on live startup')),patch.object(a,'sync_playwright',side_effect=RuntimeError('browser reached')):
             with self.assertRaisesRegex(RuntimeError,'browser reached'):a.run()
     def test_upload_name(self):
         with patch.object(a,'demo',False),patch.object(a,'UPLOAD82','Candidate_Resume.pdf'):

@@ -29,7 +29,7 @@ cd ~/apply-agent
 bash run.sh --submit
 ```
 
-Review the options in run.sh before using it. The live preset searches ten pages of New York investment banking summer internships without a count cap. It enables US work authorisation answers, retries matching review entries, allows supported Workday registrations and accepts narrowly matched required terms. The password is stored through Ubuntu Secret Service when available. Use a dedicated password. Some logins, verification codes, CAPTCHAs and ambiguous fields require manual attention. Keep the original application tab open.
+Review the options in run.sh before using it. The live preset searches ten pages of New York investment banking summer internships without a count cap. It retries matching review entries, allows supported Workday registrations and accepts narrowly matched required terms. The password is stored through Ubuntu Secret Service when available. Use a dedicated password. Some logins, verification codes, CAPTCHAs and ambiguous fields require manual attention. Keep the original application tab open.
 
 Only a confirmed employer receipt marks a job submitted. An uncertain click stays blocked from automatic retry. Check the portal before taking further action on a submission_unconfirmed entry. Avoid running two copies.
 
@@ -65,3 +65,16 @@ See CHANGELOG.md for known limits and test results.
 The live preset checks the visible Workday screen before choosing Create Account or Sign In. An old registration attempt alone does not prove account creation. A registration screen can receive one fresh attempt per verified site and applicant after upgrading. An existing-account message routes to sign-in. After manual completion, keep the original application tab open. The agent rescans it and can reopen Autofill once if the earlier click opened the account screen without sending a PDF. The agent makes at most one sign-in request per site and applicant per process. A registration attempt does not establish that an account exists. Complete email verification, CAPTCHA or an unsupported login in the original application tab. Never paste a password into a log or commit it.
 
 The agent can replace a different required country or phone type dropdown selection with a unique match for the local profile. For unresolved form fields, edit the current tab and let the agent rescan. The correction window lasts up to five minutes from the first unresolved form issue per application. Account waiting has a separate five-minute budget. A timeout records review_needed. Only submitted means the agent saw a final receipt. Keep history.db intact to prevent duplicate submissions.
+
+## Local batch options
+
+Run a single draft first with `APPLY_LIMIT=1 bash run.sh`. The existing signed-in Chrome and local profile are still required. The runner checks the Desktop for a PDF named after the profile's first and last names followed by “Finance Resume”. It ignores spacing, punctuation, accents and case. If none matches, it uses the existing documents/resume.pdf. For multiple matches or a different desktop location, export APPLY_RESUME with the full PDF path. Confirm the printed path and compare the private profile's work history with this PDF. Changing the PDF does not rewrite employment records.
+
+Set optional variables in the terminal before starting a batch. Keep private values outside the checkout.
+
+- APPLY_LANGUAGES accepts comma-separated overrides such as `Spanish=Intermediate,Italian=Fluent`. This sets reading, writing, speaking, listening and overall together. It preserves native status and unspecified languages. For different skill levels per ability, edit LANG in the private profile instead.
+- APPLY_US_AUTHORIZED=yes enables the direct US authorisation answer only if accurate. Sponsorship is a separate question.
+- APPLY_START, APPLY_PAGES and APPLY_LIMIT default to 1, 10 and 0. Zero means all eligible external openings across the selected pages. APPLY_KEYWORDS and APPLY_LOCATION override the search text. The internship filter still applies. The runner scans the available cards and advances using LinkedIn offsets, without assuming exactly 24 matches.
+- The launcher uses flock to prevent concurrent batches in the same data directory.
+
+On supported forms the runner can add explicitly labelled work and language rows and remove extra blank rows. Check imported values and ambiguous controls manually. A previous unconfirmed account request on the Create Account screen pauses for manual completion to avoid duplicate registration. Leave the original tab open. Review signature requests and advance manually. Status and unresolved steps appear in the private applications.jsonl log.

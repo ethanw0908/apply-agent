@@ -278,6 +278,10 @@ PERSON = settings["PERSON"]
 SCHOOL = settings["SCHOOL"]
 LANG = settings["LANG"]
 WORK = settings["WORK"]
+if not demo and args.linkedin:
+    from batch_profile import resume_path, levels
+    pdf=resume_path(PERSON,pdf,Path.home()/'Desktop')
+    LANG=levels(LANG,os.getenv('APPLY_LANGUAGES',''))
 
 def employment(company,title,location,start,end,description):
     WORK.append(dict(company=company,title=title,location=location,start=start,end=end,description=description.replace('|','\n')))
@@ -512,6 +516,7 @@ def identity_key(kind,r):
 def bank(kind):
     reviewed=learned['rows'].get(kind,[])
     original=data.get(kind,[])
+    if kind=="language" and not demo and args.linkedin and os.getenv("APPLY_LANGUAGES"):return original
     if not original and kind=='education':
         school=profile.get('university') or profile.get('school')
         if school:original=[dict(institution=school,degree=profile.get('degree') or '',major=profile.get('major') or '',gpa=profile.get('gpa') or '',year=profile.get('graduation_year') or '')]
@@ -532,7 +537,7 @@ def assign(s,kind,records):
         missing=any(f.get('required',True) and not f['value'] for f in fs)
         facts={role(s,f):f['value'] for f in fs if f['value'] and role(s,f) in columns[kind]}
         if not facts:
-            if missing:empty.append(key)
+            if missing or (kind in ('work','language') and s['rows'][key].get('blank')):empty.append(key)
             continue
         known=[k for k in anchors[kind] if facts.get(k)]
         if kind=='education' and 'institution' not in known:known=[]
@@ -1056,7 +1061,8 @@ def reconcile(p,fr,root,s,*,independent_only=False):
     counts=Counter(f['key'] for f in s['fields'] if not f['row'])
     plans=[]
     for f in s['fields']:
-        if not f['required'] or (independent_only and f['row']):continue
+        if independent_only and f['row']:continue
+        if not f['required'] and s['rows'].get(f['row'],{}).get('kind') not in ('work','language'):continue
         k=f['key'];row=f['row'];col=role(s,f)
         surname=family_label83(f)
         if re.fullmatch(aliases['last_name'],k) and not surname:continue
@@ -1302,7 +1308,7 @@ def upload(p,approved,attempted,frame=None):
         if origin!=(p.url,fr.url):return 'File chooser destination changed'
         attempted.add(sent)
         chooser.set_files(payload,timeout=3500)
-    print('Selected documents/resume.pdf. Waiting up to 30 seconds for a receipt.',flush=True)
+    print('Selected résumé PDF. Waiting up to 30 seconds for a receipt.',flush=True)
     stable=progress=0
     for n in range(100):
         p.wait_for_timeout(300)
@@ -1778,7 +1784,9 @@ def account_action(p,site,attempted):
     if isinstance(text,str) and re.search(r'account already exists|email (?:address )?is already (?:registered|in use)|already have an account with this email',text,re.I):
         return 'login'
     if pending and n!=1:return 'pending'
-    if prior and 'create-v2' in registration_actions(site):return 'login'
+    if prior and 'create-v2' in registration_actions(site):
+        if n==2:return 'manual'
+        return 'login'
     if n==2 or (n==0 and len(account_entry83(p))==1):return 'create'
     return 'login' if prior or pending else 'create'
 
@@ -1854,6 +1862,8 @@ def wait84(p,company,attempted,deadline,inline=False,stalled=False):
                 if not locate(p,{host(initial)}) and not any(x['safe'] and x['kind'] in ('autofill','file','picker') for x in scan81(p.main_frame)['items']):
                     phase='loading'
             if phase=='ready':
+                if stalled or inline or ('resume81','stage') in attempted:
+                    saw_account=True
                 # Autofill may have opened only the account gate. Never repeat a file transfer.
                 if (saw_account and ('resume81','stage') in attempted and
                     not any(('resume81',flag) in attempted for flag in ('sent','done','after_account'))):
@@ -1872,7 +1882,9 @@ def wait84(p,company,attempted,deadline,inline=False,stalled=False):
                     message='Complete sign-in manually on the shared Workday page'
                 else:
                     action=account_action(p,site,attempted)
-                    if action=='pending':
+                    if action=='manual':
+                        message='Previous registration unconfirmed. Complete registration or sign in here. Watching for the application.'
+                    elif action=='pending':
                         message='Registration requested. Waiting for sign-in, verification or the application.'
                     elif cookies81(p,attempted):
                         message='Handling account cookies'
@@ -2056,6 +2068,44 @@ def await_edit(p,root,s,issues,deadline):
             return True
     return False
 
+def resize_records(root,s,attempted):
+    """Change one unambiguous repeated section at a time. Never delete saved data."""
+    for kind,section in [('work','work experience'),('language','language')]:
+        records=bank(kind)
+        if not records:continue
+        rows={k:r for k,r in s['rows'].items() if r['kind']==kind}
+        mapping,_,_,issues=assign(s,kind,records)
+        if issues or any(k not in mapping and not r.get('blank') for k,r in rows.items()):continue
+        count=len(rows)
+        if count==len(records):continue
+        marker=('resize',kind,count)
+        if marker in attempted:return 'review'
+        if count>len(records):
+            if len(mapping)<len(records):continue
+            candidates=[b for b in s['actions'] if rows.get(b['row'],{}).get('blank')
+                        and b['row'] not in mapping and re.fullmatch('(remove|delete)( '+section+')?( [0-9]+)?',norm(b['text']))]
+            candidates=candidates[-1:]
+        else:
+            if len(mapping)!=count or any(r.get('blank') for r in rows.values()):continue
+            candidates=[b for b in s['actions'] if re.fullmatch('add (another )?'+section,norm(b['text']))]
+        if len(candidates)!=1:continue
+        b=candidates[0]
+        if not b.get('removable') or not b['enabled'] or b['final']:continue
+        control=el(root,b)
+        if not control.evaluate("""e=>e.matches('button[type=button],input[type=button]') &&
+          !e.closest('nav,a,header,[role=navigation]') && !e.hasAttribute('formaction') &&
+          !/account|profile|application|withdraw/i.test([e.title,e.getAttribute('aria-label')].join(' '))"""):continue
+        if root.evaluate(SNAP)!=s:return 'rescan'
+        attempted.add(marker)
+        control.click(timeout=2500)
+        for _ in range(12):
+            root.page.wait_for_timeout(200)
+            now=root.evaluate(SNAP)
+            delta=sum(r['kind']==kind for r in now['rows'].values())-count
+            if delta:return 'rescan' if delta==(1 if count<len(records) else -1) else 'review'
+        return 'review'
+    return None
+
 def external76(ctx,p,ref,role,company):
     site=host(p.url)
     if not site or linkedin(p.url):return 'review_needed',['Unknown destination']
@@ -2141,7 +2191,9 @@ def external76(ctx,p,ref,role,company):
             if result=='again':continue
             if result:return 'review_needed',[result]
         if root.evaluate(SNAP)!=s:continue
-        if any(sign_label(f['key']) for f in s['fields']):return 'review_needed',['Signature']
+        if any(sign_label(f['key']) for f in s['fields']):
+            if corrected(['Review the signature and advance manually in Chrome']):continue
+            return 'review_needed',['Signature']
         if not root.evaluate("""r=>[...r.querySelectorAll('form'),...(r.tagName==='FORM'?[r]:[])].every(f=>new URL(f.action||location.href,location.href).origin===location.origin)"""):return 'review_needed',['Verify form destination']
         if accept83(p,root,s):continue
         saved_errors=check_saved(s)
@@ -2164,6 +2216,10 @@ def external76(ctx,p,ref,role,company):
         if saved_errors:
             if corrected(saved_errors+issues):continue
             return 'review_needed',saved_errors+issues
+        if not issues and not s.get('errors') and not any(b['final'] for b in s['actions']):
+            change=resize_records(root,s,attempted)
+            if change=='rescan':continue
+            if change=='review':return 'review_needed',['Check repeated section']
         if any(f['value'].lower()==PERSON['email'].lower() for f in s['fields']):email_seen=True
         faults=issues+blocked(s)
         if faults:
@@ -2861,6 +2917,9 @@ def connect_chrome(pw):
 
 def run():
     global secret83
+    if args.linkedin and not demo:
+        read_pdf81(pdf)
+        print('Using résumé:',pdf,'| work records:',len(WORK),'| languages:',[(r['language'],r.get('overall')) for r in LANG])
     if args.accounts:
         import getpass,sys
         if not sys.stdin.isatty():raise SystemExit('Account mode requires an interactive terminal')
