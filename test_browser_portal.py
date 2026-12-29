@@ -189,3 +189,22 @@ class Browser(unittest.TestCase):
         with patch.object(a,'demo',False),patch.object(a.args,'submit',True),patch.object(a.args,'accounts',True),patch.object(a,'secret83','test-only'),patch.object(a,'login_requests',set()):
             self.assertIn('requested',a.workday_login(self.p,'Blackstone',self.seen))
             self.assertEqual(a.phase84(self.p),'ready')
+
+    def test_legacy_create_to_active_form(self):
+        from unittest.mock import patch
+        import sqlite3,time
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        self.p.goto('https://citi.wd5.myworkdayjobs.com/login')
+        self.p.set_content("""<form method=post onsubmit="event.preventDefault();this.remove();document.querySelector('main').hidden=false;window.creates++">
+        <input type=email required><input type=password required><input type=password required>
+        <button>Create Account</button></form>
+        <aside aria-busy=true>Updating</aside>
+        <main hidden><h2>My Information</h2><label>First Name<input required></label></main>
+        <script>window.creates=0</script>""")
+        with patch.object(a,'db',db),patch.object(a,'demo',False),patch.object(a.args,'accounts',True),patch.object(a.args,'submit',True),patch.object(a,'secret83','test-only'):
+            self.assertTrue(a.claim83(a.host(self.p.url),'create'))
+            self.assertEqual(a.wait84(self.p,'Citi',self.seen,time.monotonic()+15),'again')
+            self.assertEqual(self.p.evaluate('window.creates'),1)
+            self.assertFalse(a.challenge(self.p))
+            self.assertIsNotNone(a.locate(self.p,{a.host(self.p.url)}))

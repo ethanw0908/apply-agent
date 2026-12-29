@@ -82,13 +82,22 @@ def jid(url):
     return i if i.isdigit() else ''
 VERIFICATION_TEXT=re.compile(r'check your (?:inbox|email)|verify your (?:account|email)|verification code|activation link|email verification|enter (?:the |your )?code',re.I)
 
+WORKDAY_FORM=(Path(__file__).parent/'browser'/'workday_form.js').read_text(encoding='utf-8').strip()
+
+def active_workday_form(p):
+    """Ignore unrelated page activity only when an application control is usable."""
+    if not re.fullmatch(r'[a-z0-9-]+\.wd[0-9]+\.myworkdayjobs\.com',host(p.url)):return False
+    return p.evaluate(WORKDAY_FORM) is True
+
 def workday_step_visible(p):
     # Workday can replace the login form without updating the address bar.
-    if p.locator('input[type=password]:visible,input[autocomplete=one-time-code]:visible,iframe[src*="captcha"]:visible,[aria-busy=true]:visible').count():
+    if p.locator('input[type=password]:visible,input[autocomplete=one-time-code]:visible,iframe[src*="captcha"]:visible').count():
         return False
     text=p.locator('body').inner_text(timeout=1200)
     if VERIFICATION_TEXT.search(text) or re.search(r'one[ -]time (?:passcode|password|code)|verify (?:that )?you are (?:a )?human',text,re.I):
         return False
+    if active_workday_form(p):return True
+    if p.locator('[aria-busy=true]:visible').count():return False
     if re.search(r'(?im)^\s*(?:sign in(?: to apply)?|log in|create (?:an? )?account|forgot password|reset password)\s*$',text):
         return False
     return bool(re.search(r'(?im)^\s*(?:my information|personal information|my experience|application questions|autofill with r[eé]sum[eé]|voluntary disclosures|review application)\s*$',text))
@@ -1244,7 +1253,8 @@ def upload(p,approved,attempted,frame=None):
         attempted.add(done);return ''
     file=files[0] if files else None
     if file and not accepts81(file['accept']):return 'Résumé input does not accept PDF'
-    item=choose81('autofill',items) if stage not in attempted else None
+    resumed=('resume81','after_account') in attempted
+    item=choose81('autofill',items) if stage not in attempted and not (resumed and file) else None
     if item:file=None
     elif file:item=file
     else:
@@ -1737,6 +1747,8 @@ def phase84(p):
     text=p.locator('body').inner_text(timeout=1200)
     if VERIFICATION_TEXT.search(text):return 'verify'
     if p.locator('input[type=password]:visible').count():return 'register'
+    if re.search(r'one[ -]time (?:passcode|password|code)|verify (?:that )?you are (?:a )?human',text,re.I):return 'verify'
+    if active_workday_form(p):return 'ready'
     if re.search(r'\b(?:create (?:an? )?(?:candidate )?account|sign in to apply)\b',text,re.I) and (
         p.locator('dialog:visible,[role=dialog]:visible').count() or re.search(r'already (?:registered|have)|sign in to apply|new user|create (?:an? )?account to (?:apply|continue)',text,re.I)
         or re.search(r'/(?:login|register|createaccount|signin)(?:/|$)',urlsplit(p.url).path,re.I)):return 'register'
@@ -1744,11 +1756,31 @@ def phase84(p):
     if challenge(p):return 'verify'
     return 'ready'
 
-def registered_before(site):
+def registration_actions(site):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_actions83'").fetchone():
-        return False
-    return bool(db.execute("SELECT 1 FROM account_actions83 WHERE site=? AND applicant=? AND action='create'",
-                           (site,PERSON['email'])).fetchone())
+        return set()
+    return {row[0] for row in db.execute("SELECT action FROM account_actions83 WHERE site=? AND applicant=?",
+                                         (site,PERSON['email']))}
+
+def registered_before(site):
+    return bool({'create','create-v2'} & registration_actions(site))
+
+def reserve_registration(site):
+    # Old 'create' rows were recorded before the click, even when Chrome rejected it.
+    # A single new reservation covers both fresh registrations and legacy recovery.
+    return claim83(site,'create-v2')
+
+def account_action(p,site,attempted):
+    pending=('account83',site) in attempted
+    prior=registered_before(site)
+    n=p.locator('input[type=password]:visible').count()
+    text=p.locator('body').inner_text(timeout=1200)
+    if isinstance(text,str) and re.search(r'account already exists|email (?:address )?is already (?:registered|in use)|already have an account with this email',text,re.I):
+        return 'login'
+    if pending and n!=1:return 'pending'
+    if prior and 'create-v2' in registration_actions(site):return 'login'
+    if n==2 or (n==0 and len(account_entry83(p))==1):return 'create'
+    return 'login' if prior or pending else 'create'
 
 login_requests=set()
 
@@ -1776,8 +1808,10 @@ def workday_login(p,company,attempted):
         choices[0].click(timeout=2500)
         return 'Waiting for sign-in form'
     root=pw.locator('xpath=ancestor::*[self::form or self::dialog or @role="dialog" or @role="form" or .//button[@data-automation-id="signInSubmitButton"]][1]')
+    if root.count()!=1:
+        root=pw.locator('xpath=ancestor::*[not(self::body or self::html) and count(.//input[@type="password"])=1 and .//button and .//input[not(@type="password") and not(@type="hidden")]][1]')
     if root.count()!=1:return 'Check sign-in form in Chrome'
-    mail=root.locator('input[type=email]:visible,input[autocomplete=username]:visible,input[data-automation-id=email]:visible,input[name=email i]:visible,input[autocomplete=email]:visible')
+    mail=root.locator('input[type=email]:visible,input[autocomplete=username]:visible,input[data-automation-id=email]:visible,input[name=email i]:visible,input[autocomplete=email]:visible,input[data-automation-id=emailAddress i]:visible,input[type=text][id*="email" i]:visible')
     submit=root.get_by_role('button',name=re.compile(r'^sign in$',re.I))
     if mail.count()!=1 or submit.count()!=1:return 'Check sign-in controls in Chrome'
     def safe():
@@ -1805,32 +1839,49 @@ def workday_login(p,company,attempted):
 def wait84(p,company,attempted,deadline,inline=False,stalled=False):
     initial=p.url
     previous=''
+    saw_account=False
     while time.monotonic()<deadline:
         if p.is_closed():return 'Account tab closed'
         if host(p.url)!=host(initial) or not (portal84(p.url,company) or manual85(p.url,company)) or not same_job83(initial,p.url):return 'Account destination changed'
         try:
             phase=phase84(p)
+            if phase=='ready' and (inline or stalled) and active_workday_form(p):
+                inline=stalled=False
             if phase=='ready' and inline and ('register83',host(p.url)) not in attempted and account_entry83(p):
                 phase='register'
             if phase=='ready' and stalled:
                 # Resume as soon as the application, file picker or sign-in appears.
                 if not locate(p,{host(initial)}) and not any(x['safe'] and x['kind'] in ('autofill','file','picker') for x in scan81(p.main_frame)['items']):
                     phase='loading'
-            if phase=='ready':return 'again'
-            if phase in ('verify','register'):stalled=False
+            if phase=='ready':
+                # Autofill may have opened only the account gate. Never repeat a file transfer.
+                if (saw_account and ('resume81','stage') in attempted and
+                    not any(('resume81',flag) in attempted for flag in ('sent','done','after_account'))):
+                    attempted.add(('resume81','after_account'))
+                    attempted.discard(('resume81','stage'))
+                    attempted.difference_update({m for m in attempted if m[:2]==('resume81','autofill')})
+                print('Account gate cleared. Rescanning the employer page.',flush=True)
+                return 'again'
+            if phase in ('verify','register'):
+                saw_account=True
+                stalled=False
             message='Complete verification in the current tab' if phase=='verify' else 'Waiting for registration page'
             if phase=='register':
                 site=host(p.url)
                 if not portal84(p.url,company):
                     message='Complete sign-in manually on the shared Workday page'
-                elif (not demo and args.accounts and args.submit and secret83 and registered_before(site)):
-                    if cookies81(p,attempted):continue
-                    message=workday_login(p,company,attempted)
-                    if message in ('Account destination changed','Existing email differs'):return message
-                elif ('account83',site) in attempted:
-                    message='Registration attempted. Check email or complete sign-in in Chrome.'
-                elif not cookies81(p,attempted) and time.monotonic()<deadline:
-                    message=account83(p,company,attempted)
+                else:
+                    action=account_action(p,site,attempted)
+                    if action=='pending':
+                        message='Registration requested. Waiting for sign-in, verification or the application.'
+                    elif cookies81(p,attempted):
+                        message='Handling account cookies'
+                    elif time.monotonic()>=deadline:
+                        break
+                    elif action=='login':
+                        message=workday_login(p,company,attempted)
+                    else:
+                        message=account83(p,company,attempted)
                     if message=='again':message='Waiting for registration or verification'
                     if message in ('Account destination changed','Existing email differs','Registration destination changed'):return message
         except Error:
@@ -1922,7 +1973,7 @@ def account83(p,company,attempted):
     if p.url!=url or not safe() or mail.input_value().lower()!=PERSON['email'].lower():return 'Registration destination changed'
     if not submit[0].is_visible() or not submit[0].is_enabled():return 'Waiting for Create Account'
     attempted.add(('account83',site))
-    if not claim83(site,'create'):return 'Registration already attempted. Check email or sign in.'
+    if not reserve_registration(site):return 'Registration already attempted. Check email or sign in.'
     print('Clicking Create Account on',site,flush=True)
     submit[0].click(timeout=3500)
     print('Account creation requested on',site,flush=True)

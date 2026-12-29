@@ -235,3 +235,80 @@ class WorkdayLoginRoute(unittest.TestCase):
                   self.screen(url='https://blackstone.wd1.myworkdayjobs.com/login/challenge')):
             self.assertTrue(a.challenge(p))
             self.assertNotEqual(a.phase84(p),'ready')
+
+class AccountHandoff(unittest.TestCase):
+    def setUp(self):
+        self.site='citi.wd5.myworkdayjobs.com'
+        self.p=Mock(url='https://'+self.site+'/apply')
+        self.p.is_closed.return_value=False
+
+    def route(self,n,text,seen=None):
+        self.p.locator.return_value.count.return_value=n
+        self.p.locator.return_value.inner_text.return_value=text
+        with patch.object(a,'phase84',side_effect=['register','ready']),patch.object(a,'registered_before',return_value=True), \
+             patch.object(a,'account83',return_value='again') as create,patch.object(a,'workday_login',return_value='again') as login, \
+             patch.object(a,'demo',False),patch.object(a.args,'accounts',True),patch.object(a.args,'submit',True), \
+             patch.object(a,'secret83','test-only'),patch.object(a,'cookies81',return_value=False),patch.object(a,'account_entry83',return_value=[Mock()]):
+            self.assertEqual(a.wait84(self.p,'Citi',seen or set(),a.time.monotonic()+30),'again')
+            return create.call_count,login.call_count
+
+    def test_stale_attempt_on_create_screen(self):
+        self.assertEqual(self.route(2,'Create Account'),(1,0))
+        self.assertEqual(self.route(0,'Create Account'),(1,0))
+
+    def test_existing_account(self):
+        self.assertEqual(self.route(2,'An account already exists for this email'),(0,1))
+        self.assertEqual(self.route(1,'Sign In'),(0,1))
+
+    def test_pending_create_is_not_switched(self):
+        self.assertEqual(self.route(2,'Create Account',{('account83',self.site)}),(0,0))
+
+    def test_legacy_recovery_once(self):
+        import sqlite3
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        with patch.object(a,'db',db):
+            self.assertTrue(a.claim83(self.site,'create'))
+            self.assertTrue(a.reserve_registration(self.site))
+            self.assertFalse(a.reserve_registration(self.site))
+            self.assertTrue(a.reserve_registration('other'))
+            self.assertTrue(a.registered_before('other'))
+            self.assertFalse(a.reserve_registration('other'))
+
+    def test_manual_registration_to_form(self):
+        def locator(selector):
+            node=Mock()
+            node.count.return_value=int('aria-busy' in selector)
+            node.inner_text.return_value='My Information\nFirst Name'
+            return node
+        self.p.locator.side_effect=locator
+        self.p.evaluate.return_value=True
+        self.assertEqual(a.phase84(self.p),'ready')
+        with patch.object(a,'account_entry83',return_value=[Mock()]),patch.object(a.time,'monotonic',side_effect=[0,301,301,301,301]):
+            self.assertEqual(a.wait84(self.p,'Citi',set(),300,inline=True),'again')
+
+    def test_application_on_login_route(self):
+        self.p.url='https://'+self.site+'/login'
+        self.p.evaluate.return_value=True
+        self.p.locator.side_effect=lambda selector:Mock(count=lambda:int('aria-busy' in selector),inner_text=lambda **kw:'My Information\nFirst Name')
+        self.assertFalse(a.challenge(self.p))
+
+    def test_verification_precedes_form(self):
+        self.p.evaluate.return_value=True
+        self.p.locator.return_value.count.return_value=0
+        self.p.locator.return_value.inner_text.return_value='Verify your email\nMy Information'
+        self.assertEqual(a.phase84(self.p),'verify')
+
+    def test_autofill_once_after_account(self):
+        stage=('resume81','stage')
+        control=('resume81','autofill','Autofill with Resume')
+        self.p.is_closed.return_value=False
+        for sent in (False,True):
+            seen={stage,control}
+            if sent:seen.add(('resume81','sent'))
+            for attempt in range(2):
+                seen.update((stage,control))
+                with patch.object(a,'phase84',side_effect=['verify','ready']):
+                    self.assertEqual(a.wait84(self.p,'Citi',seen,a.time.monotonic()+20),'again')
+                self.assertEqual(stage in seen,sent or attempt==1)
+                self.assertEqual(control in seen,sent or attempt==1)

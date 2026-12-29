@@ -67,3 +67,14 @@ The offline reproduction returned verify and exhausted the simulated wait. agent
 - I1. install.sh records successful setup locally. Offline checks run on the first install with this version. Browser suites and repeat checks are available via bash install.sh --full-test. run.sh already starts without installation or regression tests.
 - test_routes.py reproduces the repeated check and covers setup failure, subsequent success, manual full tests, invalid arguments and mocked connection recovery. Reviewed retry limits, profile selection, error output and marker placement.
 - 132 Python tests and 52 JavaScript cases passed. Compilation, static checks, shell syntax and built-in checks passed. The connection-only command exercised the unavailable-browser retry and clean exit. Both browser suites were blocked by missing Chromium here. A successful connection to the user's Chrome remains untested.
+
+## W5. Registration and manual handoff
+
+- Reproduce a legacy create attempt forcing login on an explicit registration form. Use the actual screen, respect existing-account responses and reserve a bounded recovery attempt.
+- Reproduce an unrelated busy indicator or account link hiding an actionable application. Retain verification gates and the original deadline. Check sign-in panels without native forms.
+
+### W5 results
+
+- agent.py account_action and wait84 distinguish registration forms from sign-in and pending requests. reserve_registration records a single new reservation scoped to site and applicant. It allows one recovery from old pre-click records. Existing-account notices select login. workday_login recognises a bounded panel without a native form.
+- phase84 and workday_step_visible use browser/workday_form.js to identify actionable application controls outside busy regions. wait84 and upload allow one further Autofill entry after an account gate if no file was sent. Native file inputs take priority on return.
+- test_wait.py, test_scanner.js and test_browser_portal.py cover stale claims, duplicate attempts, manual return, busy controls, verification and post-account upload state. Review caught the shared login URL gate and an exhausted Autofill marker. 140 Python tests and 56 JavaScript cases passed, along with syntax, static and built-in checks. Both browser suites were blocked at launch by missing Chromium. The live Citi DOM, account status and sign-in remain unverified. Recovery assumes the application continues in the same tab. An unconfirmed new registration request is not repeated automatically.
