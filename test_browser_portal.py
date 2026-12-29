@@ -167,3 +167,25 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.go(),'again')
         self.assertEqual(self.go(),'')
         self.assertEqual(len(a.locate(self.p,{'careers.example.org'})[2]['fields']),2)
+
+    def test_contact_defaults(self):
+        from unittest.mock import patch
+        self.p.set_content("""<form><h2>My Information</h2>
+        <label for=c>Country</label><select id=c required><option>Canada</option><option>United States</option></select>
+        <label for=t>Phone Device Type</label><select id=t required><option>Home</option><option>Cell Phone</option></select></form>""")
+        root=self.p.locator('form')
+        with patch.dict(a.profile,country='United States of America',phone_device_type='Mobile'):
+            for _ in range(2):
+                snap=root.evaluate(a.SNAP)
+                self.assertTrue(a.correct_default(self.p,self.p.main_frame,root,snap,self.seen))
+            self.assertEqual(a.check_saved(root.evaluate(a.SNAP)),[])
+
+    def test_existing_login(self):
+        from unittest.mock import patch
+        self.p.goto('https://blackstone.wd1.myworkdayjobs.com/login')
+        self.p.set_content("""<form method=post onsubmit="event.preventDefault();document.body.innerText='My Information'">
+        <input type=email required><input type=password required autocomplete=current-password>
+        <button>Sign In</button></form>""")
+        with patch.object(a,'demo',False),patch.object(a.args,'submit',True),patch.object(a.args,'accounts',True),patch.object(a,'secret83','test-only'),patch.object(a,'login_requests',set()):
+            self.assertIn('requested',a.workday_login(self.p,'Blackstone',self.seen))
+            self.assertEqual(a.phase84(self.p),'ready')

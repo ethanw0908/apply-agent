@@ -49,3 +49,9 @@ The live data directory defaults to `~/browser-agent`. Override it with an absol
 - install.sh lists the commands for individual checks. The intercepted browser tests use synthetic records and an isolated database. They cannot establish that live employers will accept submissions.
 
 See CHANGELOG.md for known limits and test results.
+
+## Workday recovery
+
+With the live preset, a recorded registration attempt for the same applicant and verified Workday site now leads to Sign In. The agent makes at most one sign-in request per site and applicant per process. A registration attempt does not establish that an account exists. Complete email verification, CAPTCHA or an unsupported login in the original application tab. Never paste a password into a log or commit it.
+
+The agent can replace a different required country or phone type dropdown selection with a unique match for the local profile. For unresolved form fields, edit the current tab and let the agent rescan. The correction window lasts up to five minutes from the first unresolved form issue per application. Account waiting has a separate five-minute budget. A timeout records review_needed. Only submitted means the agent saw a final receipt. Keep history.db intact to prevent duplicate submissions.

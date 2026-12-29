@@ -584,15 +584,35 @@ def family_label83(f):
 
 def protect(k):
     return not k or bool(guard.search(k) or sensitive.search(k))
-def setfield(p,fr,root,f,value):
+def correct_default(p,fr,root,s,attempted):
+    """Correct only required, unique contact choices from the local profile."""
+    for key in ('country','country of residence','phone device type','phone type'):
+        fields=[f for f in s['fields'] if f['key']==key and not f['row']]
+        if len(fields)!=1:continue
+        f=fields[0]
+        target=resolve(key)
+        marker=('contact_default',host(fr.url),key)
+        if (not target or not f['required'] or not f['value'] or f['readonly']
+            or f['type'] not in ('select-one','combo') or marker in attempted
+            or simple(f['value'])==simple(target)):continue
+        if f['type']=='select-one' and sum(simple(label)==simple(target) for _,label in f['options'])!=1:continue
+        if root.evaluate(SNAP)!=s or host(p.url)!=host(fr.url):return False
+        attempted.add(marker)
+        print('Matching required',key,'to the local profile',flush=True)
+        return setfield(p,fr,root,f,target,replace_default=True)
+    return False
+
+def setfield(p,fr,root,f,value,*,replace_default=False):
     e=el(root,f)
-    if not f.get('required') or f['value'] or not e.is_visible() or not e.is_enabled(): return False
+    if not f.get('required') or (f['value'] and not replace_default) or not e.is_visible() or not e.is_enabled(): return False
+    if replace_default and (f['type'] not in ('combo','select-one') or f['key'] not in
+                            ('country','country of residence','phone device type','phone type')):return False
     v=str(value)
     if not v.strip() or not e.evaluate('(e,v)=>!(e.maxLength>=0&&v.length>e.maxLength)',v):return False
     if f['type']=='select-one':
         choices=[i for i,x in f['options'] if simple(x)==simple(v)]
         if len(choices)!=1:return False
-        if not e.evaluate(r"""(e,i)=> (!e.value || /^(please )?(select|choose)/i.test(e.selectedOptions[0]?.text.trim())) && e.options[i[0]]?.text.trim()===i[1]""",[choices[0],dict(f['options'])[choices[0]]]):return False
+        if not e.evaluate(r"""(e,i)=> (e.selectedOptions[0]?.text.trim()===i[2] || !e.value || /^(please )?(select|choose)/i.test(e.selectedOptions[0]?.text.trim())) && e.options[i[0]]?.text.trim()===i[1]""",[choices[0],dict(f['options'])[choices[0]],f['value'] if replace_default else None]):return False
         e.select_option(index=choices[0],timeout=2200)
         p.wait_for_timeout(250)
         return e.evaluate("e=>e.selectedIndex")==choices[0]
@@ -600,6 +620,12 @@ def setfield(p,fr,root,f,value):
         e.click(timeout=2000)
         p.wait_for_timeout(350)
         opts=fr.get_by_role('option',name=re.compile('^'+re.escape(v)+'$',re.I))
+        if replace_default:
+            matches=[o for o in fr.get_by_role('option').all() if o.is_visible() and simple(o.inner_text())==simple(v)]
+            if len(matches)!=1:
+                p.keyboard.press('Escape')
+                return False
+            opts=matches[0]
         if opts.count()!=1 and e.evaluate("e=>e.tagName==='INPUT'&&!e.readOnly&&!e.value"):
             e.fill(v);p.wait_for_timeout(600)
         if opts.count()!=1:
@@ -608,7 +634,7 @@ def setfield(p,fr,root,f,value):
             return False
         opts.click(timeout=2000)
         p.wait_for_timeout(300)
-        return simple(e.evaluate('e=>e.value||e.innerText'))==simple(v)
+        return simple(e.evaluate("e=>e.tagName==='INPUT'?e.value:e.innerText||e.value"))==simple(v)
     if e.input_value().strip() or f['readonly']:return False
     if f['type']=='month' and not re.fullmatch(r'\d{4}-\d{2}',v):return False
     if f['type']=='text' and re.fullmatch(r'\d{4}-\d{2}',v):v=v[5:]+'/'+v[:4]
@@ -1287,7 +1313,7 @@ def upload(p,approved,attempted,frame=None):
             return 'again'
     return 'Résumé upload unconfirmed. No automatic retry.'
 
-def follow(p,b):
+def follow(p,b,expected_job=None):
     old=set(p.context.pages)
     href=urljoin(p.url,b.get_attribute('href') or '')
     b.click(timeout=4500)
@@ -1295,7 +1321,14 @@ def follow(p,b):
         if not p.is_closed():p.wait_for_timeout(175)
         for t in p.context.pages:
             if t in old or t.is_closed():continue
-            if t.opener()==p or (t.opener() is None and len(set(p.context.pages)-old)==1 and host(href) and destination_key(href)==destination_key(t.url)):
+            sole=t.opener() is None and len(set(p.context.pages)-old)==1
+            matched=sole and host(href) and destination_key(href)==destination_key(t.url)
+            if sole and not matched and expected_job and host(t.url) and i in (2,8,17):
+                try:
+                    body=t.locator('body').inner_text(timeout=750)
+                    matched=approved_destination(t.url,*expected_job,body) and same_job83(href,t.url)
+                except Error:continue
+            if t.opener()==p or matched:
                 t.wait_for_load_state('domcontentloaded',timeout=15000)
                 return t
     return p
@@ -1691,6 +1724,64 @@ def phase84(p):
     if challenge(p):return 'verify'
     return 'ready'
 
+def registered_before(site):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_actions83'").fetchone():
+        return False
+    return bool(db.execute("SELECT 1 FROM account_actions83 WHERE site=? AND applicant=? AND action='create'",
+                           (site,PERSON['email'])).fetchone())
+
+login_requests=set()
+
+def workday_login(p,company,attempted):
+    """Use the configured candidate secret only on the verified employer's sign-in screen."""
+    url=p.url
+    site=host(url)
+    if demo or not args.accounts or not args.submit or not secret83 or not portal84(url,company):
+        return 'Manual sign-in required'
+    key=(site,PERSON['email'])
+    if key in login_requests:return 'Sign-in requested once. Check verification or credentials in Chrome.'
+    if phase84(p)!='register':return 'Waiting for account screen'
+    pw=p.locator('input[type=password]:visible')
+    if pw.count()!=1:
+        switch=('open_login',site)
+        if switch in attempted:return 'Waiting for sign-in form'
+        links=p.get_by_role('link',name=re.compile(r'^sign in$',re.I)).or_(
+            p.get_by_role('button',name=re.compile(r'^sign in$',re.I)))
+        choices=[e for e in links.all() if e.is_visible() and e.evaluate("""e=>
+            (!e.href || new URL(e.href,location.href).origin===location.origin) &&
+            !(e.form && e.type==='submit')""")]
+        if len(choices)!=1:return 'Choose Sign In in Chrome to resume'
+        if p.url!=url:return 'Account destination changed'
+        attempted.add(switch)
+        choices[0].click(timeout=2500)
+        return 'Waiting for sign-in form'
+    root=pw.locator('xpath=ancestor::*[self::form or self::dialog or @role="dialog" or @role="form" or .//button[@data-automation-id="signInSubmitButton"]][1]')
+    if root.count()!=1:return 'Check sign-in form in Chrome'
+    mail=root.locator('input[type=email]:visible,input[autocomplete=username]:visible,input[data-automation-id=email]:visible,input[name=email i]:visible,input[autocomplete=email]:visible')
+    submit=root.get_by_role('button',name=re.compile(r'^sign in$',re.I))
+    if mail.count()!=1 or submit.count()!=1:return 'Check sign-in controls in Chrome'
+    def safe():
+        return (p.url==url and phase84(p)=='register' and pw.count()==1
+                and root.evaluate("""r=>[...r.querySelectorAll('input,button')].every(e=>
+                    (!e.form || (e.form.method.toLowerCase()==='post' &&
+                     new URL(e.form.action||location.href,location.href).origin===location.origin)) &&
+                    (!e.hasAttribute('formmethod') || e.formMethod==='post') &&
+                    (!e.hasAttribute('formaction') || new URL(e.formAction,location.href).origin===location.origin) &&
+                    !['new-password','one-time-code'].includes(e.autocomplete))""")
+                and submit.evaluate("e=>e.matches('button,input[type=submit]')"))
+    if not safe():return 'Account destination changed'
+    if mail.input_value() and mail.input_value().lower()!=PERSON['email'].lower():return 'Existing email differs'
+    if pw.input_value():return 'Finish existing sign-in in Chrome'
+    if not mail.input_value():mail.fill(PERSON['email'],timeout=2000)
+    if not safe() or mail.input_value().lower()!=PERSON['email'].lower():return 'Account destination changed'
+    pw.fill(secret83,timeout=2000)
+    if not safe() or mail.input_value().lower()!=PERSON['email'].lower():return 'Account destination changed'
+    if not submit.is_enabled():return 'Finish sign-in in Chrome'
+    login_requests.add(key)
+    print('Requesting sign-in once on',site,flush=True)
+    submit.click(timeout=3000)
+    return 'Sign-in requested. Waiting for application or verification.'
+
 def wait84(p,company,attempted,deadline,inline=False,stalled=False):
     initial=p.url
     previous=''
@@ -1712,6 +1803,10 @@ def wait84(p,company,attempted,deadline,inline=False,stalled=False):
                 site=host(p.url)
                 if not portal84(p.url,company):
                     message='Complete sign-in manually on the shared Workday page'
+                elif (not demo and args.accounts and args.submit and secret83 and registered_before(site)):
+                    if cookies81(p,attempted):continue
+                    message=workday_login(p,company,attempted)
+                    if message in ('Account destination changed','Existing email differs'):return message
                 elif ('account83',site) in attempted:
                     message='Registration attempted. Check email or complete sign-in in Chrome.'
                 elif not cookies81(p,attempted) and time.monotonic()<deadline:
@@ -1868,6 +1963,28 @@ def finish_job(ref,status):
         db.execute("UPDATE jobs SET status=? WHERE id=? AND status='in_progress'",(status,ref))
     return db.execute("SELECT status FROM jobs WHERE id=?",(ref,)).fetchone()[0]
 
+def await_edit(p,root,s,issues,deadline):
+    """Give the applicant a bounded opportunity to correct an unresolved form."""
+    if demo or not args.submit or time.monotonic()>=deadline:return False
+    url=p.url
+    print('Waiting for a correction in Chrome on',host(url),'for up to',
+          max(1,int(deadline-time.monotonic())),'seconds.',*issues,flush=True)
+    def values(snapshot):
+        return [(f['key'],f['value'],f.get('invalid')) for f in snapshot['fields']]
+    for _ in range(300):
+        if time.monotonic()>=deadline or p.is_closed():break
+        p.wait_for_timeout(min(1000,max(1,int(1000*(deadline-time.monotonic())))))
+        if p.is_closed():return False
+        if p.url!=url:return True
+        try:
+            current=root.evaluate(SNAP)
+        except Error:
+            return True
+        if values(current)!=values(s) or current.get('errors')!=s.get('errors'):
+            p.wait_for_timeout(800)
+            return True
+    return False
+
 def external76(ctx,p,ref,role,company):
     site=host(p.url)
     if not site or linkedin(p.url):return 'review_needed',['Unknown destination']
@@ -1879,6 +1996,14 @@ def external76(ctx,p,ref,role,company):
     if not lock_job(ref,destination_key(initial)):return 'duplicate_blocked',['Prior application or destination changed']
     seen=Counter()
     idle=0;email_seen=False;deadline84=None
+    edit_deadline=None
+    def corrected(issues):
+        nonlocal edit_deadline
+        if edit_deadline is None:edit_deadline=time.monotonic()+300
+        if await_edit(p,root,s,issues,edit_deadline):
+            seen.clear()
+            return True
+        return False
     for i in range(100):
         if p.is_closed():return 'review_needed',['Employer tab closed']
         if host(p.url)!=site:
@@ -1929,7 +2054,7 @@ def external76(ctx,p,ref,role,company):
             if host(p.url)!=site or not same_job83(verified_url,p.url):continue
             print('Opening employer application stage',1+sum(t[0]=='open83' for t in attempted),'on',site,flush=True)
             attempted.add(marker)
-            p=follow(p,control)
+            p=follow(p,control,expected_job=(company,role))
             idle=0
             continue
         idle=0
@@ -1950,7 +2075,12 @@ def external76(ctx,p,ref,role,company):
         if accept83(p,root,s):continue
         saved_errors=check_saved(s)
         # Parsed rows may disagree with the profile. Only fill unrelated, known answers.
+        contact_errors={'Check prefilled '+k for k in ('country','country of residence','phone device type','phone type')}
+        if (contact_errors.intersection(saved_errors)
+            and all(issue in contact_errors or issue.startswith('Verify existing ') for issue in saved_errors)
+            and correct_default(p,fr,root,s,attempted)):continue
         if any(not issue.startswith('Verify existing ') for issue in saved_errors):
+            if corrected(saved_errors):continue
             return 'review_needed',saved_errors
         if root.locator('input[type=file][required],input[type=file][aria-required=true]').count():
             if not root.evaluate("""r=>[...r.querySelectorAll('input[type=file][required],input[type=file][aria-required=true]')].every(e=>e.files.length>0)"""):return 'review_needed',['Verify attachment']
@@ -1960,10 +2090,14 @@ def external76(ctx,p,ref,role,company):
         outcome,issues=reconcile(p,fr,root,s,independent_only=bool(saved_errors))
         if outcome=='rescan':continue
         if root.evaluate(SNAP)!=s:continue
-        if saved_errors:return 'review_needed',saved_errors+issues
+        if saved_errors:
+            if corrected(saved_errors+issues):continue
+            return 'review_needed',saved_errors+issues
         if any(f['value'].lower()==PERSON['email'].lower() for f in s['fields']):email_seen=True
         faults=issues+blocked(s)
-        if faults:return 'review_needed',faults
+        if faults:
+            if corrected(faults):continue
+            return 'review_needed',faults
         if any(b['final'] for b in s['actions']):
             text=p.locator('body').inner_text(timeout=3000)
             if not review_matches(verified_url,p.url,role,text) and not (portal84(p.url,company) and title83(role,company,text)) and destination_key(initial)!=destination_key(p.url):return 'review_needed',['Recheck job title']

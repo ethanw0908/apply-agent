@@ -29,7 +29,7 @@ const fields=controls.map(e=>{
  let type=e.type;
  if(e.tagName!=='SELECT'&&e.matches('[role=combobox],[aria-haspopup=listbox]'))type='combo';
  const select=type==='select-one', options=select?[...e.options].filter(o=>!o.disabled&&o.value.trim()).map(o=>[o.index,o.text.trim()]):[];
- let value=select?e.selectedOptions[0]?.text||'':type==='combo'?e.value||e.innerText||'':e.value||'';
+ let value=select?e.selectedOptions[0]?.text||'':type==='combo'?(e.tagName==='INPUT'?e.value:e.innerText||e.value)||'':e.value||'';
  if(select&&!e.value||(select||type==='combo')&&/^[-–\s]*(please )?(select|choose)(\b|$)/i.test(value.trim()))value='';
  if(type==='checkbox'||type==='radio')value=e.checked?'checked':'';
  const row=Object.keys(rows).find(k=>rows[k].box.contains(e))||'';

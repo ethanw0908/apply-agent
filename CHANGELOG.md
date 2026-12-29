@@ -30,3 +30,17 @@ The initial workflow checks reproduced three behavioural failures and one missin
 - R5. A parsed row conflict stopped unrelated fields. external76 and reconcile allow independent known required answers while preserving the review stop before navigation or delivery. Identity conflicts still stop immediately.
 - Reproduced the missing transition, interrupted scan, redirect handling and row conflict before fixing them. Added tests in test_workflow.py, test_scanner.js and test_browser_portal.py. Reviewed duplicate upload protection, mismatched jobs, pre-existing forms, rejection, independent field writes and final submission guards.
 - 116 Python tests and 52 JavaScript cases passed. Python compilation, global names, Playwright signatures, shell syntax and agent.py --check passed. Both browser commands failed at launch due to the missing Chromium executable. The new intercepted browser test remains unverified. Run bash install.sh on Ubuntu. No live employer or Ollama test was performed.
+
+## Workday follow-up plan
+
+- W1. Reproduce country and phone type conflicts. Use the profile only for uniquely identified required dropdowns and rescan after each edit. Preserve other prefill checks.
+- W2. Reproduce a prior registration claim leaving the account loop idle. Try a verified sign-in once, keep verification manual and retain the 300-second bound.
+- W3. Check duplicate attempts, changed destinations, stale controls, browser availability and existing tests before publishing.
+
+### Workday results
+
+- W1. check_saved rejected mismatches before reconcile. correct_default and setfield now correct a unique required contact dropdown once, using profile values and a fresh snapshot. browser/form_snapshot.js reads the visible button label before a coded button value. Other prefill conflicts still block delivery.
+- W2. wait84 previously suppressed further registration after a stored claim and lacked a login path. registered_before and workday_login use that claim to route to sign-in on a verified tenant. Limit requests per process. Reject changed destinations, ambiguous controls, different emails and verification challenges.
+- W3. external76 and await_edit rescan after a correction within a five-minute budget. follow handles a sole redirected popup without an opener when the job and employer match. These changes address possible routes to review. The exact live defaults and the cause of the employer landing-page stall remain unknown.
+- Added test_wait.py and test_browser_portal.py cases. Reproduced the idle registration path and missing recovery functions before implementation. Reviewed duplicate registration, cross-origin actions, inconsistent identity, delayed edits, timeouts and wrong popup targets. The two-dropdown test reaches a mocked delivery boundary.
+- 126 Python tests, 52 JavaScript cases, built-in checks, compilation and shell syntax passed. Chromium is missing at /usr/lib/chromium/chromium. Both browser suites failed at launch and live integrations remain untested. Run bash install.sh on Ubuntu.
