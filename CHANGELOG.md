@@ -44,3 +44,14 @@ The initial workflow checks reproduced three behavioural failures and one missin
 - W3. external76 and await_edit rescan after a correction within a five-minute budget. follow handles a sole redirected popup without an opener when the job and employer match. These changes address possible routes to review. The exact live defaults and the cause of the employer landing-page stall remain unknown.
 - Added test_wait.py and test_browser_portal.py cases. Reproduced the idle registration path and missing recovery functions before implementation. Reviewed duplicate registration, cross-origin actions, inconsistent identity, delayed edits, timeouts and wrong popup targets. The two-dropdown test reaches a mocked delivery boundary.
 - 126 Python tests, 52 JavaScript cases, built-in checks, compilation and shell syntax passed. Chromium is missing at /usr/lib/chromium/chromium. Both browser suites failed at launch and live integrations remain untested. Run bash install.sh on Ubuntu.
+
+## W4. Workday still reports verification after sign-in
+
+- Reproduce the existing browser failure offline with an unchanged /login URL. Check phase84 and the shared challenge gate used by the application loop, uploads and delivery.
+- Require a visible application step and no active sign-in, loading or verification indicators. Preserve unrelated login gates. Run the full offline suite and attempt both browser suites.
+
+### W4 results
+
+The offline reproduction returned verify and exhausted the simulated wait. agent.py now shares the verification text check across phase84 and workday_step_visible. challenge permits a stale /login route on a tenant Workday host only with a visible application step and no active login or verification signals. test_wait.py adds three regression tests covering the transition, resumption and negative cases. Review added text-only passcode and human verification checks. The original browser test is unchanged.
+
+129 Python tests and 52 JavaScript cases passed, along with compilation, static checks, shell syntax and agent.py --check. Both browser commands failed at launch because /usr/lib/chromium/chromium is absent. Run the original test and full installer on Ubuntu. No live sign-in or application was attempted.

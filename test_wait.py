@@ -199,3 +199,39 @@ class WorkdayRecovery(unittest.TestCase):
             self.assertEqual(a.external76(None,page,'100','Intern','Blackstone'),('ready_for_review',[]))
             self.assertEqual(fill.call_count,2)
             deliver.assert_called_once()
+
+class WorkdayLoginRoute(unittest.TestCase):
+    def screen(self,text='My Information',active='',url='https://blackstone.wd1.myworkdayjobs.com/login'):
+        p=Mock(url=url)
+        def locator(selector):
+            node=Mock()
+            node.inner_text.return_value=text
+            node.count.return_value=int(bool(active and active in selector))
+            return node
+        p.locator.side_effect=locator
+        return p
+
+    def test_same_url_after_login(self):
+        p=self.screen()
+        self.assertEqual(a.phase84(p),'ready')
+        self.assertFalse(a.challenge(p))
+
+    def test_application_loop_can_resume(self):
+        p=self.screen('My Information\nFirst Name\nLast Name')
+        p.is_closed.return_value=False
+        with patch.object(a.time,'monotonic',side_effect=[0,1,300,300,300]):
+            self.assertEqual(a.wait84(p,'Blackstone',set(),300),'again')
+        self.assertFalse(a.challenge(p))
+
+    def test_real_gates_still_block(self):
+        for p in (self.screen(active='password'),self.screen(active='captcha'),
+                  self.screen(active='one-time-code'),self.screen(active='aria-busy'),
+                  self.screen('My Information\nVerify your email'),self.screen('Sign In'),
+                  self.screen('My Information\nEnter your one-time passcode'),
+                  self.screen('My Information\nVerify you are human'),
+                  self.screen('My Information\nSign in to apply'),self.screen(''),
+                  self.screen(url='https://www.linkedin.com/login'),
+                  self.screen(url='https://example.org/login'),
+                  self.screen(url='https://blackstone.wd1.myworkdayjobs.com/login/challenge')):
+            self.assertTrue(a.challenge(p))
+            self.assertNotEqual(a.phase84(p),'ready')

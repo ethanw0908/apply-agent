@@ -80,8 +80,28 @@ def jid(url):
     q=parse_qs(u.query)
     i=m[1] if m else (q.get('currentJobId') or q.get('jobId') or q.get('selectedJobId') or [''])[0]
     return i if i.isdigit() else ''
+VERIFICATION_TEXT=re.compile(r'check your (?:inbox|email)|verify your (?:account|email)|verification code|activation link|email verification|enter (?:the |your )?code',re.I)
+
+def workday_step_visible(p):
+    # Workday can replace the login form without updating the address bar.
+    if p.locator('input[type=password]:visible,input[autocomplete=one-time-code]:visible,iframe[src*="captcha"]:visible,[aria-busy=true]:visible').count():
+        return False
+    text=p.locator('body').inner_text(timeout=1200)
+    if VERIFICATION_TEXT.search(text) or re.search(r'one[ -]time (?:passcode|password|code)|verify (?:that )?you are (?:a )?human',text,re.I):
+        return False
+    if re.search(r'(?im)^\s*(?:sign in(?: to apply)?|log in|create (?:an? )?account|forgot password|reset password)\s*$',text):
+        return False
+    return bool(re.search(r'(?im)^\s*(?:my information|personal information|my experience|application questions|autofill with r[eé]sum[eé]|voluntary disclosures|review application)\s*$',text))
+
 def challenge(p):
-    return bool(re.search('/(checkpoint|challenge|login|authwall|uas/login)',urlsplit(p.url).path) or p.locator('iframe[src*="recaptcha"]:visible,iframe[src*="hcaptcha"]:visible').count())
+    path=urlsplit(p.url).path
+    if re.search('/(checkpoint|challenge|authwall|uas/login)',path):return True
+    if p.locator('iframe[src*="recaptcha"]:visible,iframe[src*="hcaptcha"]:visible').count():return True
+    if '/login' not in path:return False
+    if re.fullmatch(r'[a-z0-9-]+\.wd[0-9]+\.myworkdayjobs\.com',host(p.url)) and re.search(r'/login/?$',path):
+        return not workday_step_visible(p)
+    return True
+
 def button(p,pat):
     r=re.compile(pat,re.I)
     for role in ('button','link'):
@@ -1715,7 +1735,7 @@ def submit84(buttons):
 def phase84(p):
     if p.locator('iframe[src*="captcha"]:visible,input[autocomplete=one-time-code]:visible').count():return 'verify'
     text=p.locator('body').inner_text(timeout=1200)
-    if re.search(r'check your (?:inbox|email)|verify your (?:account|email)|verification code|activation link|email verification|enter (?:the |your )?code',text,re.I):return 'verify'
+    if VERIFICATION_TEXT.search(text):return 'verify'
     if p.locator('input[type=password]:visible').count():return 'register'
     if re.search(r'\b(?:create (?:an? )?(?:candidate )?account|sign in to apply)\b',text,re.I) and (
         p.locator('dialog:visible,[role=dialog]:visible').count() or re.search(r'already (?:registered|have)|sign in to apply|new user|create (?:an? )?account to (?:apply|continue)',text,re.I)
