@@ -13,7 +13,7 @@ cd ~/apply-agent
 bash install.sh
 ```
 
-The installer uses the Python environment in `~/browser-agent/.venv`. It runs the regression tests, including intercepted browser fixtures, before importing the profile from an unmodified V85 script. It makes no live applications. It needs the existing Playwright installation, pypdf, and Chrome or Chromium. Node.js runs the additional scanner checks. The old version and job database remain in place.
+The installer uses the Python environment in `~/browser-agent/.venv`. On first setup it runs offline checks before importing the profile from an unmodified V85 script. A successful setup writes recruit-state/.setup-checked. Later installs skip tests. Run bash install.sh --full-test to repeat all checks including the intercepted browser fixtures. It makes no live applications. It needs the existing Playwright installation, pypdf, and Chrome or Chromium. Node.js runs the additional scanner checks. The old version and job database remain in place.
 
 ## Run
 
@@ -36,10 +36,20 @@ Only a confirmed employer receipt marks a job submitted. An uncertain click stay
 ## Updates
 
 ```bash
-cd ~/apply-agent && git pull --ff-only && bash install.sh
+cd ~/apply-agent && git pull --ff-only
 ```
 
 The live data directory defaults to `~/browser-agent`. Override it with an absolute APPLY_AGENT_HOME path. Keep it outside this repository. The importer preserves an existing profiles/application.local.json. The résumé stays in documents/resume.pdf. History and logs stay under recruit-state, including history.db and applications.jsonl. Never commit personal files. sample.json is for isolated tests only. This upgrade does not provision a fresh Chrome or Ollama installation.
+
+## Connecting to existing Chrome
+
+After setup, use bash run.sh for drafts or bash run.sh --submit for live applications. Neither runs the installer. Keep the signed-in Ubuntu Chrome window open. Open chrome://inspect/#remote-debugging in that window, enable remote debugging and approve the agent connection if prompted. The agent uses the same Chrome profile on both attempts. It waits five seconds before retrying once. It never starts a replacement profile.
+
+To check only the connection without starting applications, run this from the repository.
+
+```bash
+~/browser-agent/.venv/bin/python agent.py --connect-test
+```
 
 ## Code and checks
 

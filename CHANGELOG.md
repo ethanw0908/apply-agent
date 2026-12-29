@@ -55,3 +55,15 @@ The initial workflow checks reproduced three behavioural failures and one missin
 The offline reproduction returned verify and exhausted the simulated wait. agent.py now shares the verification text check across phase84 and workday_step_visible. challenge permits a stale /login route on a tenant Workday host only with a visible application step and no active login or verification signals. test_wait.py adds three regression tests covering the transition, resumption and negative cases. Review added text-only passcode and human verification checks. The original browser test is unchanged.
 
 129 Python tests and 52 JavaScript cases passed, along with compilation, static checks, shell syntax and agent.py --check. Both browser commands failed at launch because /usr/lib/chromium/chromium is absent. Run the original test and full installer on Ubuntu. No live sign-in or application was attempted.
+
+## Startup plan and fault register
+
+- C1. Playwright resolved Chrome's profile endpoint but failed to connect. Reproduce a transient disconnect and repeated failure. Keep the existing profile, limit retries and omit connection identifiers from errors.
+- I1. The installer reruns slow browser fixtures on every update. Run short offline checks on first setup, remember success and retain all tests through an explicit full run. Test repeat installs and failure recovery.
+
+### Startup results
+
+- C1. agent.py run now uses connect_chrome. It retries Chrome profile discovery once after five seconds, with a 30-second timeout per attempt, and reports actionable guidance without printing the WebSocket URL. This runs before the job queue. The trace alone does not identify why the connection failed.
+- I1. install.sh records successful setup locally. Offline checks run on the first install with this version. Browser suites and repeat checks are available via bash install.sh --full-test. run.sh already starts without installation or regression tests.
+- test_routes.py reproduces the repeated check and covers setup failure, subsequent success, manual full tests, invalid arguments and mocked connection recovery. Reviewed retry limits, profile selection, error output and marker placement.
+- 132 Python tests and 52 JavaScript cases passed. Compilation, static checks, shell syntax and built-in checks passed. The connection-only command exercised the unavailable-browser retry and clean exit. Both browser suites were blocked by missing Chromium here. A successful connection to the user's Chrome remains untested.

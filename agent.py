@@ -2788,6 +2788,26 @@ def claim(ref,key):
         if db.execute("INSERT OR IGNORE INTO jobs VALUES(?,?,'review_needed')",(ref,key)).rowcount: return True
         if skip(ref): return False
         return bool(db.execute("UPDATE jobs SET status='review_needed' WHERE id=? AND dest=?",(ref,key)).rowcount)
+def connect_chrome(pw):
+    """Refresh Chrome's own endpoint once, before opening any application."""
+    print('Connecting to your existing Chrome. Approve the connection in Chrome if prompted.',flush=True)
+    for attempt in range(2):
+        try:
+            browser=pw.chromium.connect_over_cdp(
+                'remote-debugging://chrome',timeout=30000,no_defaults=True)
+        except Error:
+            if attempt==0:
+                print('Chrome did not connect. Check chrome://inspect/#remote-debugging. Retrying in 5 seconds.',flush=True)
+                time.sleep(5)
+                continue
+            raise RuntimeError(
+                'Could not connect to Chrome. Open chrome://inspect/#remote-debugging in your signed-in '
+                'Ubuntu Chrome, enable remote debugging, then rerun and approve the connection if prompted. '
+                'No applications were started.') from None
+        if not browser.contexts:
+            raise RuntimeError('Chrome connected without a browser context. Open a regular Chrome window and retry.')
+        return browser
+
 def run():
     global secret83
     if args.accounts:
@@ -2815,14 +2835,7 @@ def run():
     if not linkedin(search) or not urlsplit(search).path.startswith('/jobs/'): raise ValueError('Use a LinkedIn Jobs search URL')
     with sync_playwright() as pw:
         if not demo or args.connect_test:
-            print('Connecting to your existing Chrome...')
-            browser=pw.chromium.connect_over_cdp(
-                'remote-debugging://chrome',
-                timeout=120000,
-                no_defaults=True
-            )
-            if not browser.contexts:
-                raise RuntimeError('No Chrome context available')
+            browser=connect_chrome(pw)
             li=browser.contexts[0]
             li.set_default_timeout(5000)
             li.set_default_navigation_timeout(30000)

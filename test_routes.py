@@ -142,3 +142,52 @@ class Routes(unittest.TestCase):
         popup.opener.return_value=None;popup.is_closed.return_value=False
         b.click.side_effect=lambda **kw:p.context.pages.append(popup)
         self.assertIs(a.follow(p,b),p)
+
+class Startup(unittest.TestCase):
+    def test_refresh_chrome_endpoint(self):
+        pw=Mock()
+        browser=Mock(contexts=[Mock()])
+        connect=pw.chromium.connect_over_cdp
+        connect.side_effect=[a.Error('stale endpoint'),browser]
+        with patch.object(a.time,'sleep'):
+            self.assertIs(a.connect_chrome(pw),browser)
+        self.assertEqual(connect.call_count,2)
+        for call in connect.call_args_list:
+            self.assertEqual(call.args,('remote-debugging://chrome',))
+            self.assertTrue(call.kwargs['no_defaults'])
+
+    def test_unavailable(self):
+        pw=Mock()
+        pw.chromium.connect_over_cdp.side_effect=a.Error('ws://private-session')
+        with patch.object(a.time,'sleep'),self.assertRaisesRegex(RuntimeError,'chrome://inspect') as caught:
+            a.connect_chrome(pw)
+        self.assertNotIn('private-session',str(caught.exception))
+        self.assertEqual(pw.chromium.connect_over_cdp.call_count,2)
+
+    def test_installer(self):
+        import tempfile,os,subprocess
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            py=home/'.venv/bin/python'
+            py.parent.mkdir(parents=True)
+            py.write_text('#!/bin/bash\necho "$*" >> "$APPLY_AGENT_HOME/log"\nif [[ "$1" == check_static.py && -f "$APPLY_AGENT_HOME/fail" ]]; then exit 1; fi\n')
+            py.chmod(0o700)
+            (home/'documents').mkdir()
+            (home/'documents/resume.pdf').write_bytes(b'test')
+            def install(*args):
+                return subprocess.run(['bash','install.sh',*args],cwd=Path(__file__).parent,
+                    env=dict(os.environ,APPLY_AGENT_HOME=folder),capture_output=True).returncode
+            (home/'fail').touch()
+            self.assertNotEqual(install(),0)
+            (home/'fail').unlink()
+            self.assertEqual(install(),0)
+            self.assertEqual(install(),0)
+            log=(home/'log').read_text()
+            self.assertEqual(log.count('agent.py --check'),1)
+            self.assertNotIn('--test-browser',log)
+            self.assertEqual(install('--full-test'),0)
+            log=(home/'log').read_text()
+            self.assertEqual(log.count('--test-browser'),1)
+            self.assertIn('test_browser_portal',log)
+            self.assertNotEqual(install('--typo'),0)
